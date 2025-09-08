@@ -2,10 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
+import logging
 
 from app.database import get_db, ChatSession, ChatMessage
+from app.services import openrouter_service
 
 router = APIRouter()
 
@@ -59,10 +61,26 @@ async def send_message(request: ChatRequest, db: Session = Depends(get_db)):
         content=request.message
     )
     db.add(user_message)
+    db.commit()  # Commit user message first
     
-    # Generate AI response (mock for now)
-    ai_response_content = f"I received your message: '{request.message}'. This is a mock response from the AI assistant."
+    try:
+        # Get conversation history for this session (excluding the current user message)
+        conversation_history = db.query(ChatMessage).filter(
+            ChatMessage.session_id == session.session_id,
+            ChatMessage.id != user_message.id
+        ).order_by(ChatMessage.timestamp).all()
+        
+        # Generate AI response using OpenRouter GPT-5
+        ai_response_content = await openrouter_service.generate_response(
+            conversation_history, 
+            request.message
+        )
+        
+    except Exception as e:
+        logging.error(f"Error generating AI response: {str(e)}")
+        ai_response_content = "I apologize, but I'm experiencing technical difficulties. Please try again later."
     
+    # Save AI response
     ai_message = ChatMessage(
         session_id=session.session_id,
         role="assistant",
@@ -71,7 +89,7 @@ async def send_message(request: ChatRequest, db: Session = Depends(get_db)):
     db.add(ai_message)
     
     # Update session timestamp
-    session.updated_at = datetime.utcnow()
+    session.updated_at = datetime.now(timezone.utc)
     db.commit()
     
     # Get all messages for this session
@@ -115,3 +133,24 @@ async def delete_session(session_id: str, db: Session = Depends(get_db)):
     db.commit()
     
     return {"message": "Session deleted successfully"}
+
+@router.get("/models")
+async def get_available_models():
+    """Get available models from OpenRouter"""
+    try:
+        models = await openrouter_service.get_available_models()
+        return {"models": models}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch models: {str(e)}")
+
+@router.get("/config")
+async def get_config():
+    """Get current OpenRouter configuration (without sensitive data)"""
+    try:
+        return {
+            "base_url": openrouter_service.base_url,
+            "model": openrouter_service.model,
+            "api_key_configured": bool(openrouter_service.api_key)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Configuration error: {str(e)}")

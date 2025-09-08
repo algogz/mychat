@@ -38,24 +38,22 @@
               </div>
               
               <!-- Translation Areas -->
-              <div class="row flex-grow-1">
+              <div class="row flex-grow-1 mb-4">
                 <div class="col-md-6">
                   <label class="form-label">Original Text</label>
                   <textarea
                     v-model="originalText"
-                    class="form-control h-100"
+                    class="form-control translation-textarea"
                     placeholder="Enter text to translate..."
-                    style="min-height: 300px; resize: none;"
                   ></textarea>
                 </div>
                 <div class="col-md-6">
                   <label class="form-label">Translation</label>
-                  <div class="position-relative h-100">
+                  <div class="position-relative">
                     <textarea
                       v-model="translatedText"
-                      class="form-control h-100"
+                      class="form-control translation-textarea"
                       placeholder="Translation will appear here..."
-                      style="min-height: 300px; resize: none;"
                       readonly
                     ></textarea>
                     <div v-if="isTranslating" class="position-absolute top-50 start-50 translate-middle">
@@ -69,9 +67,9 @@
               
               <!-- Action Buttons -->
               <div class="row mt-3">
-                <div class="col-12 d-flex justify-content-center gap-2">
+                <div class="col-12 d-flex justify-content-center flex-wrap action-buttons">
                   <button 
-                    class="btn btn-primary"
+                    class="btn btn-primary action-btn"
                     @click="translateText"
                     :disabled="!originalText.trim() || isTranslating"
                   >
@@ -79,14 +77,14 @@
                     Translate
                   </button>
                   <button 
-                    class="btn btn-outline-secondary"
+                    class="btn btn-outline-secondary action-btn"
                     @click="clearText"
                   >
                     <i class="bi bi-x-circle me-2"></i>
                     Clear
                   </button>
                   <button 
-                    class="btn btn-outline-success"
+                    class="btn btn-outline-success action-btn"
                     @click="copyTranslation"
                     :disabled="!translatedText"
                   >
@@ -213,5 +211,54 @@ onMounted(() => {
 
 .btn:disabled {
   opacity: 0.6;
+}
+
+.translation-textarea {
+  height: calc(100vh - 400px);
+  min-height: 250px;
+  max-height: 400px;
+  resize: vertical;
+}
+
+.action-buttons {
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.action-btn {
+  margin: 4px;
+  min-width: 120px;
+  white-space: nowrap;
+}
+
+/* Responsive adjustments for smaller screens */
+@media (max-width: 576px) {
+  .translation-textarea {
+    height: 200px;
+    min-height: 180px;
+  }
+  
+  .action-buttons {
+    gap: 8px;
+    margin-top: 15px;
+  }
+  
+  .action-btn {
+    margin: 3px;
+    min-width: 100px;
+    font-size: 0.875rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .translation-textarea {
+    height: 180px;
+    min-height: 160px;
+  }
+  
+  .action-btn {
+    min-width: 90px;
+    padding: 0.375rem 0.5rem;
+  }
 }
 </style>

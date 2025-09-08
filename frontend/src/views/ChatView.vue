@@ -10,8 +10,24 @@
       <div v-for="message in messages" :key="message.id" class="message-wrapper mb-4">
         <div class="d-flex" :class="message.role === 'user' ? 'justify-content-end' : 'justify-content-start'">
           <div class="message-bubble p-3 rounded-3 max-width-70" 
-               :class="message.role === 'user' ? 'bg-primary text-white' : 'bg-white border'">
-            <div class="message-content">{{ message.content }}</div>
+               :class="message.role === 'user' ? 'bg-primary text-white' : 'bg-white border text-dark'">
+            <div class="message-content" v-html="renderMarkdown(message.content)"></div>
+            <div v-if="getAttachments(message.content).length" class="attachments mt-2">
+              <div
+                v-for="att in getAttachments(message.content)"
+                :key="att.filename + att.code.slice(0,20)"
+                class="attachment border rounded p-2 bg-light"
+              >
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <strong>{{ att.filename }}</strong>
+                  <div>
+                    <button class="btn btn-sm btn-outline-secondary me-2" @click="copyCode(att.code)">Copy</button>
+                    <button class="btn btn-sm btn-outline-primary" @click="downloadAttachment(att)">Download</button>
+                  </div>
+                </div>
+                <pre class="code-block"><code>{{ att.code }}</code></pre>
+              </div>
+            </div>
             <div class="message-time small opacity-75 mt-1">
               {{ formatTime(message.timestamp) }}
             </div>
@@ -65,6 +81,9 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useChatStore } from '../stores/chat'
+import { marked } from 'marked'
+import hljs from 'highlight.js'
+import 'highlight.js/styles/github-dark.css'
 
 const chatStore = useChatStore()
 const newMessage = ref('')
@@ -104,11 +123,88 @@ const scrollToBottom = async () => {
   }
 }
 
+const parseTimestamp = (ts: string) => {
+  if (!ts) return new Date()
+  // If timestamp lacks timezone info, treat it as UTC to fix incorrect local rendering
+  if (/([Zz]|[+\-]\d{2}:\d{2})$/.test(ts)) {
+    return new Date(ts)
+  }
+  return new Date(ts + 'Z')
+}
+
 const formatTime = (timestamp: string) => {
-  return new Date(timestamp).toLocaleTimeString([], { 
+  const dt = parseTimestamp(timestamp)
+  return dt.toLocaleTimeString([], { 
     hour: '2-digit', 
     minute: '2-digit' 
   })
+}
+
+interface Attachment {
+  filename: string
+  language: string | null
+  code: string
+}
+
+const attachmentRegex = /File:\s*([^\n\r]+)[\r\n]+```([\w+-]+)?[\r\n]+([\s\S]*?)```/g
+
+const extractAttachments = (content: string): Attachment[] => {
+  const out: Attachment[] = []
+  if (!content) return out
+  let match: RegExpExecArray | null
+  while ((match = attachmentRegex.exec(content)) !== null) {
+    out.push({
+      filename: (match[1] || 'file.txt').trim(),
+      language: (match[2] || '').trim() || null,
+      code: (match[3] || '').replace(/\s+$/, '')
+    })
+  }
+  return out
+}
+
+const getAttachments = (content: string): Attachment[] => extractAttachments(content)
+
+const getMessageText = (content: string): string => {
+  if (!content) return ''
+  return content.replace(attachmentRegex, '').trim()
+}
+
+const renderMarkdown = (content: string) => {
+  const rawHtml = marked.parse(getMessageText(content))
+  const template = document.createElement('template')
+  template.innerHTML = rawHtml.trim()
+  template.content.querySelectorAll('pre').forEach((pre) => {
+    const code = pre.querySelector('code')
+    if (code) {
+      hljs.highlightElement(code as HTMLElement)
+      const copyButton = document.createElement('button')
+      copyButton.className = 'copy-btn'
+      copyButton.innerText = 'Copy'
+      copyButton.onclick = () => copyCode(code.innerText)
+      pre.appendChild(copyButton)
+    }
+  })
+  return template.innerHTML
+}
+
+const downloadAttachment = (att: Attachment) => {
+  const blob = new Blob([att.code], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = att.filename || 'file.txt'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+const copyCode = async (code: string) => {
+  try {
+    await navigator.clipboard.writeText(code)
+  } catch (e) {
+    console.error('Failed to copy code:', e)
+  }
 }
 
 // Auto-resize textarea
@@ -218,5 +314,86 @@ onMounted(() => {
 
 .chat-messages::-webkit-scrollbar-thumb:hover {
   background: #a8a8a8;
+}
+
+/* Readability improvements */
+.message-bubble {
+  line-height: 1.5;
+  white-space: pre-wrap; /* preserve line breaks in AI responses */
+}
+
+/* Ensure high-contrast text for assistant bubbles on white */
+.message-bubble.bg-white,
+.message-bubble.border,
+.message-bubble.text-dark {
+  color: #212529;
+}
+
+/* Inherit color and keep default weight for good legibility */
+.message-content {
+  color: inherit;
+}
+
+/* Make timestamps readable in both themes */
+.message-bubble .message-time {
+  opacity: 1 !important; /* override Bootstrap .opacity-75 utility */
+  color: #6c757d;        /* readable on white backgrounds */
+}
+
+.message-bubble.bg-primary .message-time {
+  color: rgba(255, 255, 255, 0.85); /* readable on primary background */
+}
+
+/* Attachments and code blocks */
+.attachment {
+  background-color: #f8f9fa;
+}
+.attachment .code-block {
+  background-color: #f8f9fa;
+  padding: 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 0;
+  position: relative;
+}
+
+.message-content :deep(pre) {
+  position: relative;
+}
+
+.message-content :deep(.copy-btn) {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background-color: #6c757d;
+  color: white;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.message-content :deep(pre:hover .copy-btn) {
+  opacity: 1;
+}
+
+.attachment .code-block .copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background-color: #6c757d;
+  color: white;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.attachment .code-block:hover .copy-btn {
+  opacity: 1;
 }
 </style>
